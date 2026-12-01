@@ -343,153 +343,123 @@ class _DashboardScreenState extends State<DashboardScreen> with RouteAware {
     }
   }
 
-  void _showPaymentConfirmationDialog(
+   void _showPaymentConfirmationDialog(
     BuildContext dashboardContext,
     int dues,
     int fine,
   ) {
     final totalAmount = dues + fine;
-    TextEditingController amountController = TextEditingController();
 
     showDialog(
       context: dashboardContext,
       builder: (dialogContext) {
-        int balanceAmount = totalAmount;
+        return AlertDialog(
+          title: const Text(
+            'Confirm Payment',
+            style: TextStyle(
+              color: AppColors.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildDialogRow(' Due Amount:', '₹$dues'),
+              _buildDialogRow(' Fine:', '₹$fine', color: Colors.red),
 
-        return StatefulBuilder(
-          builder: (context, setStateDialog) {
-            return AlertDialog(
-              title: const Text(
-                'Confirm Payment',
-                style: TextStyle(
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
+              const Divider(),
+
+              _buildDialogRow('Total Payable:', '₹$totalAmount', isTotal: true),
+            ],
+          ),
+          actions: [
+            TextButton(
+              child: const Text(
+                "Cancel",
+                style: TextStyle(color: AppColors.primary),
               ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildDialogRow(' Due Amount:', '₹$dues'),
-                  _buildDialogRow(' Fine:', '₹$fine', color: Colors.red),
+              onPressed: () {
+                Navigator.pop(dialogContext);
+              },
+            ),
 
-                  /// 🔥 FIXED INPUT
-                  _buildInputRow('Pay Amount:', amountController, (value) {
-                    int entered = int.tryParse(value) ?? 0;
-
-                    setStateDialog(() {
-                      balanceAmount = totalAmount - entered;
-                      if (balanceAmount < 0) balanceAmount = 0;
-                    });
-                  }),
-
-                  const Divider(),
-                  _buildDialogRow(
-                    'Total Payable:',
-                    '₹$totalAmount',
-                    isTotal: true,
-                  ),
-
-                  /// 🔥 LIVE BALANCE UPDATE
-                  _buildBalanceRow('Balance:', balanceAmount),
-                ],
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                textStyle: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              actions: [
-                TextButton(
-                  child: const Text(
-                    "Cancel",
-                    style: TextStyle(color: AppColors.primary),
-                  ),
-                  onPressed: () {
-                    Navigator.pop(dialogContext);
-                  },
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primary,
-                    textStyle: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  child: const Text("Proceed to Pay"),
-                  onPressed: () async {
-                    int enteredAmount =
-                        int.tryParse(amountController.text) ?? totalAmount;
+              child: const Text("Proceed to Pay"),
+              onPressed: () async {
+                if (totalAmount <= 0) {
+                  ScaffoldMessenger.of(dashboardContext).showSnackBar(
+                    const SnackBar(content: Text("No pending amount to pay")),
+                  );
+                  return;
+                }
 
-                    /// Validation
-                    if (enteredAmount <= 0 || enteredAmount > totalAmount) {
+                Navigator.pop(dialogContext);
+
+                final paymentData = await initiatePayment(
+                  beforePay: dues,
+                  fine: fine,
+                  amount: totalAmount,
+                );
+
+                if (paymentData != null) {
+                  final paymentUrl = paymentData['payment_url']!;
+                  final refNo = paymentData['ref_no']!;
+
+                  final webViewResult = await Navigator.push(
+                    dashboardContext,
+                    MaterialPageRoute(
+                      builder: (_) => PaymentWebView(
+                        paymentUrl: paymentUrl,
+                        successRedirectUrl: 'flutter://payment-success',
+                        failureRedirectUrl: 'flutter://payment-failure',
+                      ),
+                    ),
+                  );
+
+                  if (webViewResult == 'PAYMENT_COMPLETE') {
+                    final finalStatus = await checkPaymentStatus(refNo: refNo);
+
+                    if (finalStatus == 'success') {
                       ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                        const SnackBar(content: Text("Enter valid amount")),
-                      );
-                      return;
-                    }
-
-                    Navigator.pop(dialogContext);
-
-                    final paymentData = await initiatePayment(
-                      beforePay: dues,
-                      fine: fine,
-                      amount: enteredAmount,
-                    );
-
-                    if (paymentData != null) {
-                      final paymentUrl = paymentData['payment_url']!;
-                      final refNo = paymentData['ref_no']!;
-
-                      final webViewResult = await Navigator.push(
-                        dashboardContext,
-                        MaterialPageRoute(
-                          builder: (_) => PaymentWebView(
-                            paymentUrl: paymentUrl,
-                            successRedirectUrl: 'flutter://payment-success',
-                            failureRedirectUrl: 'flutter://payment-failure',
-                          ),
-                        ),
+                        const SnackBar(content: Text('Payment Successful! ✅')),
                       );
 
-                      if (webViewResult == 'PAYMENT_COMPLETE') {
-                        final finalStatus = await checkPaymentStatus(
-                          refNo: refNo,
-                        );
-
-                        if (finalStatus == 'success') {
-                          ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                            const SnackBar(
-                              content: Text('Payment Successful! ✅'),
-                            ),
-                          );
-                          await fetchDashboardData(context);
-                          Navigator.pop(dashboardContext, true);
-                        } else {
-                          ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Payment Failed. Status Check Failed/Unknown. ❌',
-                              ),
-                            ),
-                          );
-                        }
-                      } else {
-                        ScaffoldMessenger.of(dashboardContext).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Payment process failed or was cancelled. ❌',
-                            ),
-                          ),
-                        );
-                      }
+                      await fetchDashboardData(dashboardContext);
                     } else {
                       ScaffoldMessenger.of(dashboardContext).showSnackBar(
                         const SnackBar(
                           content: Text(
-                            'Could not initialize payment. Please try again.',
+                            'Payment Failed. Status Check Failed/Unknown. ❌',
                           ),
                         ),
                       );
                     }
-                  },
-                ),
-              ],
-            );
-          },
+                  } else {
+                    ScaffoldMessenger.of(dashboardContext).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Payment process failed or was cancelled. ❌',
+                        ),
+                      ),
+                    );
+                  }
+                } else {
+                  ScaffoldMessenger.of(dashboardContext).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not initialize payment. Please try again.',
+                      ),
+                    ),
+                  );
+                }
+              },
+            ),
+          ],
         );
       },
     );

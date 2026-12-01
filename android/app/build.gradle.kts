@@ -17,7 +17,7 @@ android {
         applicationId = "com.rmps.apppro"
         minSdk = flutter.minSdkVersion
         targetSdk = 36
-        versionCode = 18
+        versionCode = 19
         versionName = "2.0.1"
     }
 
